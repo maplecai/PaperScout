@@ -263,7 +263,8 @@ fetch:
       query: ''
       categories:
       - q-bio
-      max_results: 1000
+      lookback_days: 7
+      page_size: 200
     biorxiv:
       enabled: true
       categories:

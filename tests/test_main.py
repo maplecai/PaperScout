@@ -1,4 +1,5 @@
 import unittest
+import copy
 from unittest.mock import patch
 
 import main
@@ -6,6 +7,52 @@ import rank
 
 
 class DryRunTests(unittest.TestCase):
+    def test_arxiv_recovery_survives_llm_failure_or_candidate_cap(self):
+        for failed in (True, False):
+            state = {"seen": {}, "runs": [], "arxiv_retry_from": "2026-11-02T00:00:00"}
+            papers = [{"id": f"arxiv:{i}", "source": "arxiv", "_kw_score": 1.0} for i in range(101)]
+            ranked = [{**p, "_rank": {**rank._placeholder_rank(p), "_failed": failed}} for p in papers[:100]]
+            with (
+                self.subTest(failed=failed),
+                patch('sys.argv', ['main.py', '--end-date', '2026-12-04', '--no-notify']),
+                patch('main.load_state', return_value=state),
+                patch('main.fetch.fetch_all', return_value=(papers, [])),
+                patch('main.rank.keyword_prefilter', return_value=papers),
+                patch('main.LLMClient'),
+                patch('main.rank.llm_rank', return_value=ranked),
+                patch('main.rank.select_top', return_value=[]),
+                patch('main.notify.send_empty_notice'),
+                patch('main.save_state') as save,
+            ):
+                self.assertEqual(main.main(), 1 if failed else 0)
+            self.assertEqual(state['arxiv_retry_from'], '2026-11-02T00:00:00')
+            save.assert_called()
+            self.assertEqual(len(state['seen']), 0 if failed else 100)
+
+    def test_arxiv_outage_remembers_window_until_success(self):
+        state = {"seen": {}, "runs": []}
+        saved = []
+        def save(value):
+            saved.append(copy.deepcopy(value))
+        for day, errors in [('2026-11-03', ['arxiv: 429']),
+                            ('2026-11-15', ['arxiv: 429']),
+                            ('2026-11-16', [])]:
+            with (
+                patch('sys.argv', ['main.py', '--end-date', day, '--no-notify']),
+                patch('main.load_state', return_value=state),
+                patch('main.fetch.fetch_all', return_value=([], errors)) as fetch_all,
+                patch('main.save_state', side_effect=save),
+                patch('main.notify.send_empty_notice'),
+            ):
+                self.assertEqual(main.main(), 0)
+                if day == '2026-11-16':
+                    self.assertEqual(fetch_all.call_args.args[0]['_arxiv_retry_from'], '2026-10-27T00:00:00')
+                else:
+                    self.assertEqual(state['arxiv_retry_from'], '2026-10-27T00:00:00')
+        self.assertNotIn('arxiv_retry_from', state)
+        self.assertEqual(len(saved), 2)
+        self.assertEqual(state['seen'], {})
+
     def test_empty_fetch_has_no_side_effects(self):
         for errors in ([], ["fetch failed"]):
             for flags in (["--dry-run"], ["--dry-run", "--no-notify"]):

@@ -5,7 +5,7 @@
 ## 流程
 
 ```
-PubMed / arXiv / bioRxiv（过去 3 天）
+PubMed / bioRxiv（过去 3 天）+ arXiv（过去 7 天，故障后自动补抓）
   → DOI/PMID/arXiv ID 去重（含历史去重）
   → 关键词 + 作者名粗筛（省 LLM token）
   → LLM 批量相关性打分
@@ -120,7 +120,7 @@ EMAIL_TO=you@example.com
 
 把仓库推到 GitHub，在 Settings → Secrets 添加上述所有环境变量。
 
-Workflow 使用 Ubuntu + Python 3.13，通过同一份 `requirements.txt` 安装依赖，无需 Conda。每天 UTC 00:00（北京时间 08:00）自动运行。定时触发时窗口用 `--end-date` 锚定到 UTC 0 点，严格覆盖 `[今日0点-72h, 今日0点)` 的论文。也支持手动触发（Actions → PaperScout → Run workflow）。日报和 state.json 自动 commit 回仓库。
+Workflow 使用 Ubuntu + Python 3.13，通过同一份 `requirements.txt` 安装依赖，无需 Conda。每天 UTC 00:00（北京时间 08:00）自动运行。定时触发时窗口用 `--end-date` 锚定到 UTC 0 点，PubMed / bioRxiv 覆盖 `[今日0点-72h, 今日0点)`；arXiv 独立回看 7 天，失败时保留最早补抓日期，恢复后从该日期继续。arXiv 使用日期限定查询和分页，避免单次结果上限造成遗漏；抓取异常也会显示在邮件中。也支持手动触发（Actions → PaperScout → Run workflow）。日报和 state.json 自动 commit 回仓库。
 
 本地无法连接 SMTP 时，可在手动触发的 `report_dates` 中填入已归档的日期（逗号分隔），由 Actions 仅发送这些日报，不重复抓取或打分。`dry_run=true` 时不会发送。
 

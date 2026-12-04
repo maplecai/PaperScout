@@ -28,7 +28,7 @@ import requests
 log = logging.getLogger("paper-scout")
 
 PUBMED_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
-ARXIV_BASE = "http://export.arxiv.org/api/query"
+ARXIV_BASE = "https://export.arxiv.org/api/query"
 BIORXIV_BASE = "https://api.biorxiv.org/details/biorxiv"
 
 # 检索词构造时剔除的泛词 —— 命中率太高，会淹没具体领域词
@@ -63,7 +63,7 @@ def _date_range(days: int, end_date: str | None = None) -> tuple[str, str]:
 def _get_backoff(url: str, *, params: dict | None = None, tries: int = 7, label: str = ""):
     """指数退避 GET：1s 起、每次翻倍封顶 64s。429/5xx/网络错误都重试，最后一次仍失败则抛异常。"""
     name = label or url
-    delay = 1
+    delay = 3 if url == ARXIV_BASE else 1
     last_err: Exception | None = None
     for i in range(tries):
         if i:
@@ -75,6 +75,9 @@ def _get_backoff(url: str, *, params: dict | None = None, tries: int = 7, label:
             if r.status_code in (429, 502, 503) and i < tries - 1:
                 last_err = requests.HTTPError(f"HTTP {r.status_code}")
                 log.warning("%s HTTP %d", name, r.status_code)
+                retry_after = r.headers.get("Retry-After", "")
+                if retry_after.isdigit():
+                    delay = max(delay, int(retry_after))
                 continue
             r.raise_for_status()
             return r
@@ -243,6 +246,15 @@ def _parse_pubmed_xml(xml: str) -> list[dict]:
 # ====================================================================
 # arXiv
 # ====================================================================
+def arxiv_window(cfg: dict, days: int, end_date: str | None = None) -> tuple[datetime, datetime]:
+    end = datetime.strptime(end_date, "%Y-%m-%d") if end_date else datetime.utcnow()
+    cutoff = end - timedelta(days=days)
+    upper = end + timedelta(days=1) if end_date else end
+    if cfg.get("_arxiv_retry_from"):
+        cutoff = min(cutoff, datetime.fromisoformat(cfg["_arxiv_retry_from"]))
+    return cutoff, upper
+
+
 def fetch_arxiv(cfg: dict, days: int, end_date: str | None = None) -> list[dict]:
     import xml.etree.ElementTree as ET
 
@@ -256,28 +268,27 @@ def fetch_arxiv(cfg: dict, days: int, end_date: str | None = None) -> list[dict]
     kw_q = " OR ".join(f'abs:"{k}"' for k in terms) if terms else ""
     query = f"({cat_q}) OR ({kw_q})" if kw_q else cat_q
 
-    # arXiv 不支持精确日期窗口，用 submittedDate 排序后客户端按日期过滤
+    cutoff, upper = arxiv_window(cfg, days, end_date)
+    query = f"({query}) AND submittedDate:[{cutoff:%Y%m%d%H%M} TO {upper:%Y%m%d%H%M}]"
+    page_size = int(src_cfg.get("page_size", 200))
+    if not 1 <= page_size <= 2000:
+        raise ValueError("arXiv page_size 必须在 1–2000 之间")
     params = {
-        "search_query": query,
-        "start": "0",
-        "max_results": str(src_cfg.get("max_results", 200)),
-        "sortBy": "submittedDate",
-        "sortOrder": "descending",
+        "search_query": query, "start": 0, "max_results": page_size,
+        "sortBy": "submittedDate", "sortOrder": "ascending",
     }
-    # arXiv 限流严格（官方 ≥3s/次），指数退避重试
-    try:
-        r = _get_backoff(ARXIV_BASE, params=params, label="arXiv")
-    except Exception as e:
-        log.error("arXiv 失败: %s", e)
-        return []
+    ns = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom",
+          "os": "http://a9.com/-/spec/opensearch/1.1/"}
     out = []
-    cutoff = (datetime.strptime(end_date, "%Y-%m-%d") if end_date else datetime.utcnow()) - timedelta(days=days)
-    # end_date 模式下窗口有上界（end 次日 0 点），否则用"当前"无上界
-    upper = datetime.strptime(end_date, "%Y-%m-%d") + timedelta(days=1) if end_date else None
-    try:
+    log.info("arXiv 窗口 [%s, %s)", cutoff.isoformat(), upper.isoformat())
+    while True:
+        r = _get_backoff(ARXIV_BASE, params=params, label="arXiv")
         root = ET.fromstring(r.text)
-        ns = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
-        for e in root.findall("a:entry", ns):
+        total = int(root.findtext("os:totalResults", namespaces=ns))
+        entries = root.findall("a:entry", ns)
+        if not entries and params["start"] < total:
+            raise ValueError("arXiv 返回空页但尚未取完全部结果")
+        for e in entries:
             try:
                 raw_id = e.find("a:id", ns).text.strip().rsplit("/", 1)[-1]
                 # strip version v1
@@ -285,8 +296,8 @@ def fetch_arxiv(cfg: dict, days: int, end_date: str | None = None) -> list[dict]
                 title = e.find("a:title", ns).text.strip()
                 summary = e.find("a:summary", ns).text.strip()
                 published = e.find("a:published", ns).text.strip()
-                dt = datetime.strptime(published[:10], "%Y-%m-%d")
-                if dt < cutoff or (upper and dt >= upper):
+                dt = datetime.fromisoformat(published.replace("Z", "+00:00")).replace(tzinfo=None)
+                if dt < cutoff or dt >= upper:
                     continue
                 authors = [a.find("a:name", ns).text for a in e.findall("a:author", ns) if a.find("a:name", ns) is not None]
                 # 与 PubMed 一样保留最后一位带机构的作者；不推断通讯身份。
@@ -312,9 +323,13 @@ def fetch_arxiv(cfg: dict, days: int, end_date: str | None = None) -> list[dict]
                     "corr_author": corr_author, "corr_affiliation": corr_aff,
                 })
             except Exception as ex:
-                log.warning("arXiv 单篇解析失败: %s", ex)
-    except Exception as e:
-        log.error("arXiv XML 解析失败: %s", e)
+                raise ValueError(f"arXiv 单篇解析失败: {ex}") from ex
+        params["start"] += len(entries)
+        if params["start"] >= total:
+            break
+        if params["start"] >= 30000:
+            raise ValueError("arXiv 结果超过 API 分页范围，请缩小补抓窗口")
+        time.sleep(3)
     log.info("arXiv: %d 篇 (窗口内)", len(out))
     return out
 
@@ -387,6 +402,9 @@ def fetch_all(cfg: dict, days: int, end_date: str | None = None, backfill: bool 
     for name, fn in [("pubmed", fetch_pubmed), ("arxiv", fetch_arxiv), ("biorxiv", fetch_biorxiv)]:
         try:
             d = days + (src_days_extra.get(name, 0) if backfill else 0)
+            if name == "arxiv" and not backfill:
+                overlap = cfg.get("sources", {}).get("arxiv", {}).get("lookback_days", 7)
+                d = max(d, overlap - 1 if end_date else overlap)
             papers = fn(cfg, d, end_date)
             all_papers.extend(papers)
         except Exception as e:

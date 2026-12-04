@@ -37,17 +37,17 @@ state.json           去重 dict（120 天滚动清理）+ 运行历史
 - 微信推送代码已移除，Actions 不再注入 `SC_SENDKEY`。
 - 无符合条件的论文时也归档 Markdown/JSON，并发送说明邮件；`--no-notify` 只归档。
 - 邮件发送失败返回非零退出状态。SMTP 接受邮件不等于收件箱已送达。
-- 全部 LLM 评分失败时返回非零退出状态，不发送“无推荐”通知，也不更新 seen。
+- 全部 LLM 评分失败时返回非零退出状态，不发送“无推荐”通知，也不更新 seen；可保存 arXiv 补抓起点元数据。
 
 ### 检索窗口锚定（`--end-date`）
 
-`--end-date D`（不含 D 当天）→ 检索窗口 `[D-3 0:00, D 0:00)`，严格 72 小时，覆盖日期为 D-3、D-2、D-1。日报记为该边界日 D。
+PubMed / bioRxiv：`--end-date D`（不含 D 当天）→ 检索窗口 `[D-3 0:00, D 0:00)`，严格 72 小时，覆盖日期为 D-3、D-2、D-1。日报记为该边界日 D。
 
 | 数据源 | 底层机制 | 为什么不受 cron 延迟影响 |
 |---|---|---|
 | PubMed | PDAT 按日期（非时间戳） | `PDAT [D-3 : D-1]`，三整天 |
 | bioRxiv | API 按 posted date | `/{D-3}/{D-1}/`，三整天 |
-| arXiv | 时间戳，但显式加 上界 | `dt >= D-3 00:00 AND dt < D 00:00` |
+| arXiv | submittedDate 服务端过滤 + 精确时间戳校验 | 默认 `[D-7, D)`；故障后从持久化补抓起点开始 |
 
 定时触发命令：`python main.py --end-date $(date -u +%F)` （cron UTC 00:00，北京时间 08:00）
 
@@ -61,7 +61,7 @@ state.json           去重 dict（120 天滚动清理）+ 运行历史
 - bioRxiv：API 延迟 ~0–1 天（完整翻页 1491 篇验证，今天 posted 的论文已经在返回）
 - arXiv：最坏 ~2.3 天（周五 14:00 ET 后提交 → 周日 20:00 ET 发布）
 
-所以 3 天窗口覆盖了 arXiv 的最坏情况再加约 0.7 天余量。state 去重保证重叠天不会推荐重复论文，所以可以大胆设宽窗口。
+PubMed / bioRxiv 保持 3 天。arXiv 独立使用 7 天重叠窗口（sources.arxiv.lookback_days），并以 state.arxiv_retry_from 保存失败或候选积压的最早起点；完整抓取及评分完成后清除。重叠结果由 state 去重。--date 回填独立于正常补抓进度。
 
 ### 通讯作者 = 最后一位作者
 
@@ -79,11 +79,13 @@ arXiv 读取作者节点下可选的 `arxiv:affiliation`，保留最后一位带
 ### fetch.py
 
 - 统一输出 dict 格式见模块 docstring。所有源都必须产出完全一致的字段集合
-- `_get_backoff` 是唯一的 HTTP 封装：指数退避 1s→2s→…→64s，共 7 次。429/502/503 + RequestException 都重试
+- `_get_backoff` 是唯一的 HTTP 封装：指数退避共 7 次；arXiv 从 3s 开始，其它源从 1s 开始。尊重数字形式的 Retry-After；429/502/503 + RequestException 都重试
 - **bioRxiv API 每页返回 30 条（不是 100）**。分页终止条件必须是 `if not coll: break`，不能写成 `len(coll) < 100`
 - PubMed XML 解析 —— **严禁 `.//` 取 PMID/DOI**：`ReferenceList` 下的参考文献有相同结构的 PMID/DOI 节点。所有 XPath 必须以文章结点的直接子结点为锚（`./PubmedData/ArticleIdList/ArticleId` 而非 `.//ArticleId`）
 - PubMed 标题可能有内嵌 `<i>/<sup>` 等标签，必须用 `itertext()` 取全文
 - `fetch_all` 的 `backfill` 参数只在 `--date` 回填时为 True —— 这是给 arXiv/bioRxiv 额外天数的原因（索引延迟缓冲）
+
+- arXiv 使用 HTTPS、submittedDate 窗口、200 条分页，逐页取完 totalResults；翻页间隔至少 3 秒。任一页失败由 fetch_all 记录 errors，不把部分结果当成完整抓取。
 
 ### rank.py
 
@@ -111,7 +113,7 @@ arXiv 读取作者节点下可选的 `arxiv:affiliation`，保留最后一位带
 三种运行模式，互斥：
 
 1. `--date 2026-09-03` 回填：只取目标日期的论文，各源加缓冲区（arxiv+2d, biorxiv+5d），只写入 state 该日
-2. `--end-date 2026-09-07` 锚定：窗口 `[D-3 0:00, D 0:00)`，日报记 D，state 记 D。定时触发专用
+2. `--end-date 2026-09-07` 锚定：PubMed / bioRxiv 窗口 `[D-3 0:00, D 0:00)`，arXiv 默认 `[D-7, D)` 并支持故障补抓。日报记 D，state 记 D。定时触发专用
 3. 默认：自然窗口（配置的 lookback_days 天，以当前时刻为终点）
 
 `--test-notify` 独立：默认读最新一份 report JSON/MD，可用 `--date` 指定归档日期，只发 Email，不抓取不调 LLM。Actions 的 `report_dates` 输入支持逗号分隔的日期列表；dry_run 时不发送。

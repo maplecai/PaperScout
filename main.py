@@ -154,8 +154,29 @@ def main() -> int:
     if args.end_date:
         fetch_end = (datetime.strptime(args.end_date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
 
+    state = load_state()
+    arxiv_cfg = fetch_cfg.get("sources", {}).get("arxiv", {})
+    recover_arxiv = not args.date and arxiv_cfg.get("enabled", True)
+    if recover_arxiv:
+        fetch_cfg["_arxiv_retry_from"] = state.get("arxiv_retry_from")
+        overlap = arxiv_cfg.get("lookback_days", 7)
+        arxiv_days = max(days, overlap - 1 if fetch_end else overlap)
+        arxiv_start, arxiv_end = fetch.arxiv_window(fetch_cfg, arxiv_days, fetch_end)
+
     # 1. 抓取
     papers, errors = fetch.fetch_all(fetch_cfg, days, end_date=fetch_end, backfill=bool(args.date))
+    recovery_changed = False
+    if recover_arxiv and not args.dry_run:
+        previous = state.get("arxiv_retry_from")
+        if any(error.startswith("arxiv:") for error in errors):
+            state["arxiv_retry_from"] = arxiv_start.isoformat()
+        else:
+            state.pop("arxiv_retry_from", None)
+        recovery_changed = previous != state.get("arxiv_retry_from")
+        # 失败立即记住窗口；恢复成功则与后续处理结果一起保存，LLM 失败不丢补抓起点。
+        if recovery_changed and state.get("arxiv_retry_from"):
+            save_state(state)
+    error_notice = f"；抓取异常：{'; '.join(errors)}。本期可能不完整" if errors else ""
     from collections import Counter
     src_counts = Counter(p["source"] for p in papers)
     src_str = "/".join(f"{k} {v}" for k, v in sorted(src_counts.items()))
@@ -167,6 +188,8 @@ def main() -> int:
         log.warning("没有抓到任何论文")
         if args.dry_run:
             return 0
+        if recovery_changed and not state.get("arxiv_retry_from"):
+            save_state(state)
         reason = "各源均未抓到论文"
         if errors:
             reason += f": {'; '.join(errors)}"
@@ -174,13 +197,14 @@ def main() -> int:
         return 0 if args.no_notify or ok else 1
 
     # 2. 历史去重
-    state = load_state()
     papers = filter_seen(papers, state)
     if not papers:
         log.info("全部已推荐过，无新论文")
         if args.dry_run:
             return 0
-        ok = notify.send_empty_notice(date_str, "检索到的论文均已处理，无新推荐", no_push=args.no_notify)
+        if recovery_changed and not state.get("arxiv_retry_from"):
+            save_state(state)
+        ok = notify.send_empty_notice(date_str, "检索到的论文均已处理，无新推荐" + error_notice, no_push=args.no_notify)
         return 0 if args.no_notify or ok else 1
 
     # 3. 关键词粗筛
@@ -194,6 +218,8 @@ def main() -> int:
     llm_cap = rank_cfg.get("max_llm_candidates", 120)
     if len(candidates) > llm_cap:
         log.info("候选 %d 超过 LLM 上限 %d，截断", len(candidates), llm_cap)
+        if recover_arxiv and any(p["source"] == "arxiv" for p in candidates[llm_cap:]):
+            state["arxiv_retry_from"] = arxiv_start.isoformat()
         candidates = candidates[:llm_cap]
 
     if args.dry_run:
@@ -205,7 +231,9 @@ def main() -> int:
 
     if not candidates:
         log.info("粗筛后无候选，保存空日通知")
-        ok = notify.send_empty_notice(date_str, "关键词粗筛后 0 篇候选", no_push=args.no_notify)
+        if recovery_changed and not state.get("arxiv_retry_from"):
+            save_state(state)
+        ok = notify.send_empty_notice(date_str, "关键词粗筛后 0 篇候选" + error_notice, no_push=args.no_notify)
         return 0 if args.no_notify or ok else 1
 
     # 4. LLM 相关性打分
@@ -214,6 +242,9 @@ def main() -> int:
         log.error("LLM 未配置，无法做相关性筛选。请设置 OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL")
         return 1
     ranked = rank.llm_rank(candidates, profile, llm, batch_size=rank_cfg.get("batch_size", 12))
+    if recover_arxiv and any(p["source"] == "arxiv" and p["_rank"].get("_failed") for p in ranked):
+        state["arxiv_retry_from"] = arxiv_start.isoformat()
+        save_state(state)
     if all(p["_rank"].get("_failed") for p in ranked):
         log.error("全部候选的 LLM 评分失败，本次运行失败；不发送无推荐通知，不标记 seen")
         return 1
@@ -225,7 +256,7 @@ def main() -> int:
         state["runs"].append({"date": date_str, "candidates": len(candidates), "selected": 0})
         mark_seen(ranked, state, date_str)
         save_state(state)
-        ok = notify.send_empty_notice(date_str, f"粗筛候选 {len(candidates)} 篇，LLM 筛选后 0 篇达到标准",
+        ok = notify.send_empty_notice(date_str, f"粗筛候选 {len(candidates)} 篇，LLM 筛选后 0 篇达到标准" + error_notice,
                                       no_push=args.no_notify)
         return 0 if args.no_notify or ok else 1
 
@@ -237,6 +268,8 @@ def main() -> int:
     if args.end_date:
         start = datetime.strptime(fetch_end, "%Y-%m-%d") - timedelta(days=days)
         stats = f"窗口 [{start:%Y-%m-%d} 00:00, {args.end_date} 00:00) UTC；{stats}"
+    if recover_arxiv:
+        stats += f"；arXiv 独立窗口 [{arxiv_start:%Y-%m-%d %H:%M}, {arxiv_end:%Y-%m-%d %H:%M}) UTC"
     md = notify.build_report_md(selected, date_str, errors, stats=stats)
     notify.write_report(md, date_str)
     notify.write_report_json(selected, date_str)
