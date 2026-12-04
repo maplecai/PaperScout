@@ -1,0 +1,91 @@
+[
+ {
+  "id": "biorxiv:10.64898/2026.12.02.770971",
+  "source": "biorxiv",
+  "raw_id": "10.64898/2026.12.02.770971",
+  "title": "Predicting T Cell Function Beyond the Transcriptome",
+  "abstract": "Engineering cells for therapeutic applications requires predicting how genetic perturbations alter cellular function, such as cell proliferation, persistence and protein secretion. However, existing predictive cell models primarily focus on transcriptional responses, leaving functional outcomes largely unexplored. Here, we show how knowledge accumulated across perturbation screens can inform functional predictions in new experimental contexts. We developed AI agents to construct TFuncDB, a comprehensive atlas of 1,237,673 gene-level measurements spanning 181 assays curated from 38 publications. Building on this rich resource, we introduce FuncMap, a context-aware transformer that extends tabular foundation models to predict functional effects of genetic perturbations across experimental settings. FuncMap outperforms existing methods on unseen screens and independent studies, demonstrating its ability to generalize across biological contexts. Moreover, in held-out evaluations of genome-wide in vivo T cell screens, FuncMap ranked 57% of confirmed enriched hits in the top 10% of genome-wide predictions and 38% in the top 1%. Together, TFuncDB and FuncMap establish a framework for translating accumulated functional perturbation data into predictions of cellular phenotypes.",
+  "journal": "bioRxiv",
+  "authors": [
+   "Mao, Y.",
+   "Dann, E.",
+   "Zou, J.",
+   "Zhang, H. G.",
+   "Wu, S.",
+   "Lee, B. S.",
+   "Hartman, A.",
+   "Choi, Y.",
+   "Marson, A.",
+   "Roth, T. L.",
+   "Zou, J."
+  ],
+  "date": "2026-12-03",
+  "url": "https://www.biorxiv.org/content/10.64898/2026.12.02.770971v1",
+  "doi": "10.64898/2026.12.02.770971",
+  "pmid": "",
+  "arxiv_id": "",
+  "corr_author": "James Zou",
+  "corr_affiliation": "Stanford University",
+  "_rank": {
+   "relevance_score": 6,
+   "priority": "P2",
+   "why_relevant": "该研究构建了功能扰动数据库并使用Transformer预测基因扰动后的细胞功能，与我的单细胞扰动和虚拟细胞研究兴趣相关。",
+   "novelty_for_me": "将表格基础模型扩展用于跨实验环境的功能扰动预测，其泛化策略可能对我的跨细胞类型预测有启发。",
+   "worth_reading": true
+  },
+  "_summary": {
+   "relevance_type": "方法可借鉴",
+   "task_scope": "输入：基因扰动与实验设置上下文 → 输出：细胞功能效应（增殖、持久性、蛋白分泌等）；研究物种/细胞体系：摘要未说明物种，细胞体系为T细胞；验证范围：跨未见过的筛选和独立研究，摘要未明确说明是否跨细胞类型。",
+   "core_method": "基于上下文感知的Transformer扩展表格基础模型，利用大规模扰动筛选数据库进行迁移学习以预测基因扰动的功能效应。",
+   "main_finding": "构建了包含1,237,673个基因水平测量的TFuncDB，并训练了FuncMap模型；该模型在未见筛选和独立研究中优于现有方法，在体内T细胞全基因组筛选留出评估中，将57%的确认富集命中排在前10%，38%排在前1%。",
+   "inspiration": "FuncMap利用上下文感知机制实现跨实验设置的泛化，这启发我在增强子活性预测中可考虑引入细胞类型或实验上下文的嵌入，以提升跨细胞类型的泛化能力。",
+   "applicability": "原论文处理的是表格形式的基因扰动数据，而我的研究处理的是DNA序列到增强子活性的映射，且关注预训练模型的padding影响；FuncMap的跨实验设置泛化不能直接等同于跨细胞类型或跨序列长度的泛化能力，迁移时需注意模态差异。",
+   "reading_question": "FuncMap作为扩展表格基础模型的Transformer，其上下文感知机制具体是如何编码不同实验设置（如不同细胞状态或筛选条件）的？"
+  }
+ },
+ {
+  "id": "biorxiv:10.64898/2026.11.25.769320",
+  "source": "biorxiv",
+  "raw_id": "10.64898/2026.11.25.769320",
+  "title": "Sparse Perturbation-guided Inference for Dynamic Reconstruction of Cyclic Regulatory Networks from Single-Cell Data",
+  "abstract": "Perturbation experiments provide direct causal evidence for reconstructing gene regulatory networks from single-cell data, but their limited coverage typically spans only a fraction of the regulatory system, constraining large-scale cyclic network reconstruction. Here we develop SPIDER (Sparse Perturbation-guided Inference for Dynamic Reconstruction), a computational framework that addresses sparse global perturbation coverage through topology-guided local-to-global causal inference. SPIDER leverages regulatory structures learned from unperturbed cells to define locally identifiable causal spaces, where concentrated perturbation evidence supports reliable inference and complementary nonlinear and stochastic dynamical models resolve cyclic regulatory relationships. The resulting local causal graphs are progressively integrated into larger global regulatory networks. Across synthetic and diverse biological perturbation datasets, SPIDER improves cyclic network reconstruction, recovers regulatory architectures substantially beyond direct perturbation coverage, reveals disease- and context-specific feedback programs associated with cellular state transitions, and supports in silico prediction of withheld perturbation responses. SPIDER provides a general strategy for reconstructing large scale cyclic regulatory architectures from sparse perturbational evidence.",
+  "journal": "bioRxiv",
+  "authors": [
+   "Lu, H.",
+   "Zhou, X.",
+   "Li, H.",
+   "Wang, Y.",
+   "Yin, C.",
+   "Liu, Y.",
+   "Fan, L.",
+   "Zhai, L.",
+   "Zhao, Y.",
+   "Sun, X.",
+   "Feng, X.",
+   "Sun, H."
+  ],
+  "date": "2026-12-03",
+  "url": "https://www.biorxiv.org/content/10.64898/2026.11.25.769320v1",
+  "doi": "10.64898/2026.11.25.769320",
+  "pmid": "",
+  "arxiv_id": "",
+  "corr_author": "Huiyan Sun None",
+  "corr_affiliation": "Jilin University",
+  "_rank": {
+   "relevance_score": 6,
+   "priority": "P2",
+   "why_relevant": "该研究开发了从单细胞扰动数据中重建基因调控网络的计算框架，与我的单细胞扰动研究兴趣相关。",
+   "novelty_for_me": "利用稀疏扰动证据进行局部到全局的因果推断，其处理稀疏扰动数据的思路可能对我的研究有启发。",
+   "worth_reading": true
+  },
+  "_summary": {
+   "relevance_type": "研究兴趣拓展",
+   "task_scope": "输入：单细胞扰动及未扰动数据 → 输出：大规模循环基因调控网络及扰动响应预测；研究物种/细胞体系：摘要未说明；验证范围：合成数据与多种生物扰动数据集，涵盖疾病与上下文特异性反馈程序，摘要未明确说明是否跨细胞类型。",
+   "core_method": "结合拓扑引导的局部到全局因果推断与非线性随机动力学模型，从稀疏扰动证据中重建循环调控网络。",
+   "main_finding": "SPIDER能恢复远超直接扰动覆盖范围的调控结构，揭示疾病和上下文特异性的反馈程序，并支持对未测试扰动响应的预测。",
+   "inspiration": "无明显直接启发",
+   "applicability": "原论文处理单细胞转录组数据以推断基因间因果调控网络，而我的任务基于DNA序列预测增强子活性及评估模型padding，数据模态（单细胞表达vs DNA序列）和任务目标（网络推断vs序列到功能预测）存在本质差异，其因果推断方法无法直接迁移。",
+   "reading_question": "摘要提及的非线性和随机动力学模型具体是何种形式？它们如何处理单细胞数据固有的稀疏性和dropout问题以解决循环调控关系？"
+  }
+ }
+]
