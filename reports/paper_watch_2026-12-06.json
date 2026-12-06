@@ -1,0 +1,34 @@
+[
+ {
+  "id": "arxiv:2612.04555",
+  "source": "arxiv",
+  "raw_id": "2612.04555",
+  "title": "GPA: Generative Population Annealing for Test-Time Sequence Design with Pretrained Generative Models",
+  "abstract": "Oracle-guided biological sequence design must improve predicted function without moving outside the sequence distribution where the oracle is trustworthy. We introduce Generative Population Annealing (GPA), a test-time sampler for sequence design with a frozen generator and frozen oracle. GPA uses established annealed sequential Monte Carlo machinery in an outer loop over completed sequences. Effective sample size determines the reward increment, after which sequences are reweighted, systematically resampled, and mutated through a model-specific operation supplied by the frozen generator. The terminal population is retained for downstream selection. A reward-tilted prior provides the theoretical reference; practical variants modify the proposal or objective to trade activity, specificity, fidelity, and diversity. Across enhancer and promoter benchmarks, GPA scales to thousands of sequences and is competitive with inference-time samplers, gradient-based editors, tree-search diffusion, and reward-fine-tuned generators. The same inference loop is evaluated with masked discrete-diffusion and autoregressive DNA generators. Within a fixed inference configuration, varying the terminal reward temperature produces different activity-fidelity operating points without reward-specific generator fine-tuning. We characterize this trade-off together with the contributions of population search and downstream selection. Specialized baselines retain higher raw activity, accessibility, or diversity at their own operating points. Cross-oracle evaluation tests transfer to a held-out predictor, and a sequence-level audit finds shorter homopolymer runs than Ctrl-DNA in the HepG2 design pools (5.1 bp mean maximum run versus 20.9 bp). All validation remains computational.",
+  "journal": "arXiv",
+  "authors": [
+   "Anirban Sarkar",
+   "Alejandra Duran",
+   "Peter K Koo"
+  ],
+  "date": "2026-12-02",
+  "url": "https://arxiv.org/abs/2612.04555",
+  "doi": "",
+  "pmid": "",
+  "arxiv_id": "2612.04555",
+  "corr_author": "",
+  "corr_affiliation": "",
+  "_rank": {
+   "relevance_score": 8,
+   "priority": "P1",
+   "why_relevant": "直接涉及增强子/启动子序列设计，使用预训练DNA生成模型（离散扩散和自回归）在推理时进行功能序列优化，与enhancer design和sequence-to-function高度相关。",
+   "novelty_for_me": "提出了一种test-time采样框架（无需微调生成器或oracle），通过退火序贯蒙特卡洛在固定推理配置下灵活调节活性-保真度权衡，对我评估基因组基础模型的推理策略有启发。",
+   "worth_reading": true
+  },
+  "_summary": {
+   "core_method": "",
+   "main_finding": "",
+   "inspiration": ""
+  }
+ }
+]
