@@ -84,3 +84,65 @@ class ArxivRecoveryTests(unittest.TestCase):
         cfg = yaml.safe_load((root / 'config.yaml').read_text(encoding='utf-8'))
         profile = dict(cfg['profile'], tracked_authors=cfg['tracked_authors'])
         self.assertEqual(len(rank.keyword_prefilter([paper], profile, cfg['ranking']['keyword_prefilter_threshold'])), 1)
+
+
+class CompletePaginationTests(unittest.TestCase):
+    def test_pubmed_collects_every_id_before_efetch(self):
+        starts = []
+        def get(url, *, params, label):
+            if url.endswith('esearch.fcgi'):
+                starts.append(params['retstart'])
+                ids = ['1', '2'] if params['retstart'] == 0 else ['3']
+                return Mock(json=lambda: {'esearchresult': {'count': '3', 'idlist': ids}})
+            self.assertEqual(params['id'], '1,2,3')
+            return Mock(text='xml')
+        with patch('fetch._get_backoff', side_effect=get), patch('fetch.time.sleep'), patch('fetch._parse_pubmed_xml', return_value=[{'pmid': str(i)} for i in range(1, 4)]):
+            papers = fetch.fetch_pubmed({'sources': {'pubmed': {'page_size': 2}}}, 2, '2026-12-11')
+        self.assertEqual(starts, [0, 2])
+        self.assertEqual(len(papers), 3)
+
+    def test_pubmed_splits_search_over_api_limit(self):
+        terms = []
+        def get(url, *, params, label):
+            if url.endswith('efetch.fcgi'):
+                return Mock(text='xml')
+            terms.append(params['term'])
+            count = '10001' if len(terms) == 1 else '1'
+            return Mock(json=lambda: {'esearchresult': {'count': count, 'idlist': [str(len(terms))]}})
+        with patch('fetch._get_backoff', side_effect=get), patch('fetch.time.sleep'), patch('fetch._parse_pubmed_xml', return_value=[{'pmid': '2'}, {'pmid': '3'}]):
+            papers = fetch.fetch_pubmed({}, 1, '2026-12-11')
+        self.assertEqual(len(terms), 3)
+        self.assertIn('"2026-12-11"[PDAT] : "2026-12-11"[PDAT]', terms[1])
+        self.assertIn('"2026-12-10"[PDAT] : "2026-12-10"[PDAT]', terms[2])
+        self.assertEqual(len(papers), 2)
+
+    def test_biorxiv_short_page_is_not_last_page_and_old_cap_is_ignored(self):
+        pages = [[{'doi': 'a', 'category': 'genomics'}],
+                 [{'doi': 'b', 'category': 'genomics'}], []]
+        cursors = []
+        def get(url, **kwargs):
+            cursors.append(int(url.rsplit('/', 1)[-1]))
+            page = pages.pop(0)
+            return Mock(json=lambda: {'collection': page, 'messages': [{'total': '2'}]})
+        with patch('fetch._get_backoff', side_effect=get), patch('fetch.time.sleep'):
+            papers = fetch.fetch_biorxiv({'sources': {'biorxiv': {'max_results': 1}}}, 2, '2026-12-11')
+        self.assertEqual(cursors, [0, 1, 2])
+        self.assertEqual([p['doi'] for p in papers], ['a', 'b'])
+
+    def test_incomplete_sources_report_errors(self):
+        for source in ('pubmed', 'biorxiv'):
+            with self.subTest(source=source):
+                cfg = {'sources': {name: {'enabled': name == source} for name in ('pubmed', 'arxiv', 'biorxiv')}}
+                if source == 'pubmed':
+                    responses = [Mock(json=lambda: {'esearchresult': {'count': '1', 'idlist': ['1']}}), requests.HTTPError('503')]
+                else:
+                    responses = [Mock(json=lambda: {'collection': [], 'messages': [{'total': '30'}]})]
+                with patch('fetch._get_backoff', side_effect=responses), patch('fetch.time.sleep'):
+                    papers, errors = fetch.fetch_all(cfg, 2, '2026-12-11')
+                self.assertEqual(papers, [])
+                self.assertTrue(errors[0].startswith(source + ':'))
+
+    def test_arxiv_uses_normal_window(self):
+        with patch('fetch.fetch_arxiv', return_value=[]) as arxiv, patch('fetch.fetch_pubmed', return_value=[]), patch('fetch.fetch_biorxiv', return_value=[]):
+            fetch.fetch_all({}, 2, '2026-12-11')
+        self.assertEqual(arxiv.call_args.args[1:], (2, '2026-12-11'))

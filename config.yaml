@@ -257,13 +257,12 @@ fetch:
     pubmed:
       enabled: true
       query: ''
-      max_results: 1000
+      page_size: 1000
     arxiv:
       enabled: true
       query: ''
       categories:
       - q-bio
-      lookback_days: 7
       page_size: 200
     biorxiv:
       enabled: true
@@ -271,7 +270,6 @@ fetch:
       - genetics
       - bioinformatics
       - genomics
-      max_results: 1000
 ranking:
   keyword_prefilter_threshold: 0.2
   batch_size: 10

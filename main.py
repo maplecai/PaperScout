@@ -159,9 +159,7 @@ def main() -> int:
     recover_arxiv = not args.date and arxiv_cfg.get("enabled", True)
     if recover_arxiv:
         fetch_cfg["_arxiv_retry_from"] = state.get("arxiv_retry_from")
-        overlap = arxiv_cfg.get("lookback_days", 7)
-        arxiv_days = max(days, overlap - 1 if fetch_end else overlap)
-        arxiv_start, arxiv_end = fetch.arxiv_window(fetch_cfg, arxiv_days, fetch_end)
+        arxiv_start, arxiv_end = fetch.arxiv_window(fetch_cfg, days, fetch_end)
 
     # 1. 抓取
     papers, errors = fetch.fetch_all(fetch_cfg, days, end_date=fetch_end, backfill=bool(args.date))

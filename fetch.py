@@ -107,50 +107,64 @@ def fetch_pubmed(cfg: dict, days: int, end_date: str | None = None) -> list[dict
     else:
         query = f'({query}) AND ("{start}"[PDAT] : "{end}"[PDAT])'
 
-    params = {
-        "db": "pubmed",
-        "term": query,
-        "retmax": str(src_cfg.get("max_results", 300)),
-        "sort": "date",
-        "datetype": "pdat",
-        "retmode": "json",
-    }
-    if api_key:
-        params["api_key"] = api_key
-
-    try:
-        r = _get_backoff(f"{PUBMED_BASE}/esearch.fcgi", params=params, label="PubMed esearch")
-        res = r.json().get("esearchresult", {})
-        ids = res.get("idlist", [])
-        total = int(res.get("count", "0") or 0)
-    except Exception as e:
-        log.error("PubMed esearch 失败: %s", e)
-        return []
-    if not ids:
-        log.info("PubMed: 0 hits")
-        return []
-    if total > len(ids):
-        log.warning("PubMed: 命中 %d 篇但只抓取前 %d 篇，可调高 sources.pubmed.max_results", total, len(ids))
+    page_size = int(src_cfg.get("page_size", 1000))
+    if not 1 <= page_size <= 10000:
+        raise ValueError("PubMed page_size 必须在 1–10000 之间")
+    # ESearch 最多返回 10000 个 PubMed ID；大窗口按日期拆分，避免静默截断。
+    date_windows = [(start, end)]
+    ids = []
+    while date_windows:
+        lo, hi = date_windows.pop()
+        window_query = query if (lo, hi) == (start, end) else f'({query}) AND ("{lo}"[PDAT] : "{hi}"[PDAT])'
+        params = {
+            "db": "pubmed", "term": window_query, "retstart": 0,
+            "retmax": page_size, "sort": "date", "datetype": "pdat", "retmode": "json",
+        }
+        if api_key:
+            params["api_key"] = api_key
+        window_ids = []
+        while True:
+            params["retmax"] = min(page_size, 10000 - params["retstart"])
+            r = _get_backoff(f"{PUBMED_BASE}/esearch.fcgi", params=params, label="PubMed esearch")
+            res = r.json()["esearchresult"]
+            total = int(res["count"])
+            if total > 10000:
+                if lo == hi:
+                    raise ValueError(f"PubMed {lo} 单日超过 10000 条，需要细分检索条件；本次未完整抓取")
+                first, last = datetime.fromisoformat(lo), datetime.fromisoformat(hi)
+                mid = first + (last - first) // 2
+                date_windows.extend([(lo, mid.strftime("%Y-%m-%d")),
+                                     ((mid + timedelta(days=1)).strftime("%Y-%m-%d"), hi)])
+                time.sleep(0.35)
+                break
+            page_ids = res["idlist"]
+            if not page_ids and params["retstart"] < total:
+                raise ValueError("PubMed 返回空页但 PMID 尚未取完")
+            window_ids.extend(page_ids)
+            params["retstart"] += len(page_ids)
+            time.sleep(0.35)
+            if params["retstart"] >= total:
+                if len(set(window_ids)) != total:
+                    raise ValueError("PubMed 分页 PMID 数与 count 不一致，请重试")
+                ids.extend(window_ids)
+                break
+    ids = list(dict.fromkeys(ids))
     log.info("PubMed: %d hits, efetch...", len(ids))
 
-    # efetch 分批（每批 100）
     papers = []
     for i in range(0, len(ids), 100):
-        batch = ids[i : i + 100]
-        try:
-            r = _get_backoff(
-                f"{PUBMED_BASE}/efetch.fcgi",
-                params={
-                    "db": "pubmed", "id": ",".join(batch),
-                    "rettype": "abstract", "retmode": "xml",
-                    **({"api_key": api_key} if api_key else {}),
-                },
-                label="PubMed efetch",
-            )
-            papers.extend(_parse_pubmed_xml(r.text))
-        except Exception as e:
-            log.error("PubMed efetch 批次失败: %s", e)
-        time.sleep(0.3)
+        batch = ids[i:i + 100]
+        r = _get_backoff(
+            f"{PUBMED_BASE}/efetch.fcgi",
+            params={"db": "pubmed", "id": ",".join(batch), "rettype": "abstract", "retmode": "xml",
+                    **({"api_key": api_key} if api_key else {})},
+            label="PubMed efetch",
+        )
+        parsed = _parse_pubmed_xml(r.text)
+        if {p["pmid"] for p in parsed} != set(batch):
+            raise ValueError("PubMed efetch 返回或解析的 PMID 不完整")
+        papers.extend(parsed)
+        time.sleep(0.35)
     log.info("PubMed: 解析得 %d 篇", len(papers))
     return papers
 
@@ -343,45 +357,45 @@ def fetch_biorxiv(cfg: dict, days: int, end_date: str | None = None) -> list[dic
         return []
     wanted_cats = [c.lower() for c in src_cfg.get("categories", [])]
     start, end = _date_range(days, end_date)
-    max_results = src_cfg.get("max_results", 500)
     out = []
     cursor = 0
-    try:
-        while True:
-            url = f"{BIORXIV_BASE}/{start}/{end}/{cursor}"
-            r = _get_backoff(url, label=f"bioRxiv cursor={cursor}")
-            data = r.json()
-            coll = data.get("collection", [])
-            if not coll:
-                break
-            for item in coll:
-                if wanted_cats and (item.get("category") or "").lower() not in wanted_cats:
-                    continue
-                doi = (item.get("doi") or "").lower()
-                title = item.get("title", "")
-                abstract = item.get("abstract", "")
-                authors_str = item.get("authors", "")
-                authors = [a.strip() for a in authors_str.split(";") if a.strip()] if authors_str else []
-                date = (item.get("date") or "")[:10]
-                corr_author = item.get("author_corresponding", "") or ""
-                corr_aff = item.get("author_corresponding_institution", "") or ""
-                out.append({
-                    "id": f"biorxiv:{doi}", "source": "biorxiv", "raw_id": doi,
-                    "title": _clean(title), "abstract": _clean(abstract),
-                    "journal": "bioRxiv",
-                    "authors": authors, "date": date,
-                    "url": f"https://www.biorxiv.org/content/{doi}v1" if doi else "",
-                    "doi": doi, "pmid": "", "arxiv_id": "",
-                    "corr_author": corr_author, "corr_affiliation": corr_aff,
-                })
-                if len(out) >= max_results:
-                    break
-            if len(out) >= max_results:
-                break
-            cursor += len(coll)
-            time.sleep(0.3)
-    except Exception as e:
-        log.error("bioRxiv 失败: %s", e)
+    total = 0
+    while True:
+        url = f"{BIORXIV_BASE}/{start}/{end}/{cursor}"
+        r = _get_backoff(url, label=f"bioRxiv cursor={cursor}")
+        data = r.json()
+        for message in data.get("messages", []):
+            if "cursor" in message and int(message["cursor"]) != cursor:
+                raise ValueError("bioRxiv 返回的 cursor 与请求不一致")
+            if "total" in message:
+                total = int(message["total"])
+        coll = data["collection"]
+        if not coll:
+            if cursor < total:
+                raise ValueError("bioRxiv 返回空页但尚未取完全部结果")
+            break
+        for item in coll:
+            if wanted_cats and (item.get("category") or "").lower() not in wanted_cats:
+                continue
+            doi = (item.get("doi") or "").lower()
+            title = item.get("title", "")
+            abstract = item.get("abstract", "")
+            authors_str = item.get("authors", "")
+            authors = [a.strip() for a in authors_str.split(";") if a.strip()] if authors_str else []
+            date = (item.get("date") or "")[:10]
+            corr_author = item.get("author_corresponding", "") or ""
+            corr_aff = item.get("author_corresponding_institution", "") or ""
+            out.append({
+                "id": f"biorxiv:{doi}", "source": "biorxiv", "raw_id": doi,
+                "title": _clean(title), "abstract": _clean(abstract),
+                "journal": "bioRxiv",
+                "authors": authors, "date": date,
+                "url": f"https://www.biorxiv.org/content/{doi}v1" if doi else "",
+                "doi": doi, "pmid": "", "arxiv_id": "",
+                "corr_author": corr_author, "corr_affiliation": corr_aff,
+            })
+        cursor += len(coll)
+        time.sleep(0.3)
     log.info("bioRxiv: %d 篇", len(out))
     return out
 
@@ -402,9 +416,6 @@ def fetch_all(cfg: dict, days: int, end_date: str | None = None, backfill: bool 
     for name, fn in [("pubmed", fetch_pubmed), ("arxiv", fetch_arxiv), ("biorxiv", fetch_biorxiv)]:
         try:
             d = days + (src_days_extra.get(name, 0) if backfill else 0)
-            if name == "arxiv" and not backfill:
-                overlap = cfg.get("sources", {}).get("arxiv", {}).get("lookback_days", 7)
-                d = max(d, overlap - 1 if end_date else overlap)
             papers = fn(cfg, d, end_date)
             all_papers.extend(papers)
         except Exception as e:

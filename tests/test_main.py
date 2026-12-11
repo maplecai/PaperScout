@@ -46,9 +46,9 @@ class DryRunTests(unittest.TestCase):
             ):
                 self.assertEqual(main.main(), 0)
                 if day == '2026-11-16':
-                    self.assertEqual(fetch_all.call_args.args[0]['_arxiv_retry_from'], '2026-10-27T00:00:00')
+                    self.assertEqual(fetch_all.call_args.args[0]['_arxiv_retry_from'], '2026-10-31T00:00:00')
                 else:
-                    self.assertEqual(state['arxiv_retry_from'], '2026-10-27T00:00:00')
+                    self.assertEqual(state['arxiv_retry_from'], '2026-10-31T00:00:00')
         self.assertNotIn('arxiv_retry_from', state)
         self.assertEqual(len(saved), 2)
         self.assertEqual(state['seen'], {})

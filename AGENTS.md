@@ -41,13 +41,13 @@ state.json           去重 dict（120 天滚动清理）+ 运行历史
 
 ### 检索窗口锚定（`--end-date`）
 
-PubMed / bioRxiv：`--end-date D`（不含 D 当天）→ 检索窗口 `[D-3 0:00, D 0:00)`，严格 72 小时，覆盖日期为 D-3、D-2、D-1。日报记为该边界日 D。
+三源正常运行：`--end-date D`（不含 D 当天）→ 检索窗口 `[D-3 0:00, D 0:00)`，严格 72 小时，覆盖日期为 D-3、D-2、D-1。日报记为该边界日 D。
 
 | 数据源 | 底层机制 | 为什么不受 cron 延迟影响 |
 |---|---|---|
 | PubMed | PDAT 按日期（非时间戳） | `PDAT [D-3 : D-1]`，三整天 |
 | bioRxiv | API 按 posted date | `/{D-3}/{D-1}/`，三整天 |
-| arXiv | submittedDate 服务端过滤 + 精确时间戳校验 | 默认 `[D-7, D)`；故障后从持久化补抓起点开始 |
+| arXiv | submittedDate 服务端过滤 + 精确时间戳校验 | 默认 `[D-3, D)`；故障后从持久化补抓起点开始 |
 
 定时触发命令：`python main.py --end-date $(date -u +%F)` （cron UTC 00:00，北京时间 08:00）
 
@@ -61,7 +61,7 @@ PubMed / bioRxiv：`--end-date D`（不含 D 当天）→ 检索窗口 `[D-3 0:0
 - bioRxiv：API 延迟 ~0–1 天（完整翻页 1491 篇验证，今天 posted 的论文已经在返回）
 - arXiv：最坏 ~2.3 天（周五 14:00 ET 后提交 → 周日 20:00 ET 发布）
 
-PubMed / bioRxiv 保持 3 天。arXiv 独立使用 7 天重叠窗口（sources.arxiv.lookback_days），并以 state.arxiv_retry_from 保存失败或候选积压的最早起点；完整抓取及评分完成后清除。重叠结果由 state 去重。--date 回填独立于正常补抓进度。
+三个源默认均使用配置的 3 天窗口。arXiv 不再额外固定回看 7 天，而以 state.arxiv_retry_from 保存失败或候选积压的最早起点；完整抓取及评分完成后清除。重叠结果由 state 去重。--date 回填独立于正常补抓进度。
 
 ### 通讯作者 = 最后一位作者
 
@@ -85,7 +85,10 @@ arXiv 读取作者节点下可选的 `arxiv:affiliation`，保留最后一位带
 - PubMed 标题可能有内嵌 `<i>/<sup>` 等标签，必须用 `itertext()` 取全文
 - `fetch_all` 的 `backfill` 参数只在 `--date` 回填时为 True —— 这是给 arXiv/bioRxiv 额外天数的原因（索引延迟缓冲）
 
-- arXiv 使用 HTTPS、submittedDate 窗口、200 条分页，逐页取完 totalResults；翻页间隔至少 3 秒。任一页失败由 fetch_all 记录 errors，不把部分结果当成完整抓取。
+- 三源都必须完整翻页，不能用 max_results 作为总量截断。任何分页/明细请求失败都交给 fetch_all 记录 errors，不将部分数据当成完整结果。
+- PubMed：page_size 控制 ESearch 每页 PMID 数，按 retstart 翻页，再每 100 个 PMID 取明细并检查 ID 完整性。超过 ESearch 的 10000 条硬限制时按日期拆分；单日仍超限则明确报错，不能声称抓取完成。
+- bioRxiv：按原始 collection 长度推进 cursor（包括不符合类别的记录），直至空页，并检查已知 total；无总数截断。
+- arXiv 使用 HTTPS、submittedDate 窗口、200 条分页，逐页取完 totalResults；翻页间隔至少 3 秒。超过 API 分页范围时明确报错并保留补抓起点。
 
 ### rank.py
 
@@ -113,7 +116,7 @@ arXiv 读取作者节点下可选的 `arxiv:affiliation`，保留最后一位带
 三种运行模式，互斥：
 
 1. `--date 2026-09-03` 回填：只取目标日期的论文，各源加缓冲区（arxiv+2d, biorxiv+5d），只写入 state 该日
-2. `--end-date 2026-09-07` 锚定：PubMed / bioRxiv 窗口 `[D-3 0:00, D 0:00)`，arXiv 默认 `[D-7, D)` 并支持故障补抓。日报记 D，state 记 D。定时触发专用
+2. `--end-date 2026-09-07` 锚定：PubMed / bioRxiv 窗口 `[D-3 0:00, D 0:00)`，arXiv 默认 `[D-3, D)` 并支持故障补抓。日报记 D，state 记 D。定时触发专用
 3. 默认：自然窗口（配置的 lookback_days 天，以当前时刻为终点）
 
 `--test-notify` 独立：默认读最新一份 report JSON/MD，可用 `--date` 指定归档日期，只发 Email，不抓取不调 LLM。Actions 的 `report_dates` 输入支持逗号分隔的日期列表；dry_run 时不发送。
