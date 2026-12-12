@@ -49,7 +49,7 @@ state.json           去重 dict（120 天滚动清理）+ 运行历史
 | bioRxiv | API 按 posted date | `/{D-3}/{D-1}/`，三整天 |
 | arXiv | submittedDate 服务端过滤 + 精确时间戳校验 | 默认 `[D-3, D)`；故障后从持久化补抓起点开始 |
 
-定时触发命令：`python main.py --end-date $(date -u +%F)` （cron UTC 00:00，北京时间 08:00）
+定时触发命令：`python main.py --end-date $(TZ=Asia/Shanghai date +%F)` （北京时间 06:00，前一天 UTC 22:00）
 
 手动触发（workflow_dispatch）时不加 `--end-date`，以实际运行时刻为终点的自然窗口。
 
@@ -145,7 +145,7 @@ arXiv 读取作者节点下可选的 `arxiv:affiliation`，保留最后一位带
 ```bash
 OPENAI_BASE_URL   # OpenAI 兼容 endpoint
 OPENAI_API_KEY    # API key
-OPENAI_MODEL      # 模型名（如 glm-5.3-flash）
+OPENAI_MODEL      # 模型名（如 glm-5.3）
 ```
 
 ### 可选
@@ -188,7 +188,7 @@ Host github.com
 
 ### GitHub Actions cron 延迟
 
-`cron: 0 0 * * *` = UTC 00:00（北京时间 08:00），但免费 tier 实际启动通常延后 5-30 分钟，极端情况下数小时（实测过 4.5 小时延迟，约北京时间 14:30 才执行）。因为 `--end-date` 锚定了检索窗口，这只影响用户收到消息的时间，不影响论文覆盖。
+`cron: 0 22 * * *` 对应北京时间 06:00。Actions 可能延迟数小时。日报日期用北京时间，查询边界仍按 UTC 计算。准点执行时距离 UTC 零点还有两小时，这段时间的新记录可在次日重叠窗口中检索。
 
 ## Gotchas（踩过的坑）
 

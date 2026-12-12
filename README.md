@@ -60,7 +60,7 @@ Windows 和 WSL 的 Conda 环境各自独立，不能直接复制环境目录共
 ```dotenv
 OPENAI_BASE_URL=https://qianfan.baidubce.com/v2/tokenplan/personal
 OPENAI_API_KEY=your_key
-OPENAI_MODEL=glm-5.2
+OPENAI_MODEL=glm-5.3
 ```
 
 首次配置可复制 `.env.example` 为 `.env`；已有 `.env` 时保留原文件。程序自动读取它，文件已被 Git 忽略；GitHub Actions 仍从 Secrets 读取相同变量。
@@ -120,7 +120,7 @@ EMAIL_TO=you@example.com
 
 把仓库推到 GitHub，在 Settings → Secrets 添加上述所有环境变量。
 
-Workflow 使用 Ubuntu + Python 3.13，通过同一份 `requirements.txt` 安装依赖，无需 Conda。每天 UTC 00:00（北京时间 08:00）自动运行。定时触发时窗口用 `--end-date` 锚定到 UTC 0 点，三源正常覆盖 `[今日0点-72h, 今日0点)`；arXiv 当天指数退避仍失败时保留最早补抓日期，下次扩大窗口补抓，不额外固定回看 7 天。三源均完整翻页；PubMed 超过 10000 条时按日期拆分，无法完整取得数据时明确报错。抓取异常也会显示在邮件中。也支持手动触发（Actions → PaperScout → Run workflow）。日报和 state.json 自动 commit 回仓库。
+Workflow 使用 Ubuntu + Python 3.13，通过同一份 `requirements.txt` 安装依赖，无需 Conda。计划每天北京时间 06:00（前一天 UTC 22:00）运行。定时任务以北京日期 D 作为 `--end-date`，三源查询窗口为 UTC [D-3, D)。执行时尚未发布的记录可在后续重叠窗口中补取；arXiv 当天指数退避仍失败时保留最早补抓日期，下次扩大窗口补抓，不额外固定回看 7 天。三源均完整翻页；PubMed 超过 10000 条时按日期拆分，无法完整取得数据时明确报错。抓取异常也会显示在邮件中。也支持手动触发（Actions → PaperScout → Run workflow）。日报和 state.json 自动 commit 回仓库。
 
 本地无法连接 SMTP 时，可在手动触发的 `report_dates` 中填入已归档的日期（逗号分隔），由 Actions 仅发送这些日报，不重复抓取或打分。`dry_run=true` 时不会发送。
 
