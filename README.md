@@ -58,12 +58,12 @@ Windows 和 WSL 的 Conda 环境各自独立，不能直接复制环境目录共
 走 OpenAI 兼容接口（GLM/DeepSeek/OpenAI 均可）。在项目根目录的 `.env` 中设置（Windows / Linux 通用）：
 
 ```dotenv
-OPENAI_BASE_URL=https://qianfan.baidubce.com/v2/tokenplan/personal
+OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_API_KEY=your_key
-OPENAI_MODEL=glm-5.3
+OPENAI_MODEL=gpt-6.2-sol
 ```
 
-首次配置可复制 `.env.example` 为 `.env`；已有 `.env` 时保留原文件。程序自动读取它，文件已被 Git 忽略；GitHub Actions 仍从 Secrets 读取相同变量。
+本地首次配置可复制 `.env.example` 为 `.env`。Actions 在 daily.yml 指定 OpenAI 地址和模型，从独立的仓库 Secret `OPENAI_PLATFORM_API_KEY` 读取 OpenAI 密钥，避免复用旧服务的凭据。
 
 ### 3. 本地测试
 
@@ -118,7 +118,7 @@ EMAIL_TO=you@example.com
 
 ### 6. GitHub Actions
 
-把仓库推到 GitHub，在 Settings → Secrets 添加上述所有环境变量。
+在 Settings → Secrets and variables → Actions 配置 `OPENAI_PLATFORM_API_KEY`、邮件和可选的 NCBI 密钥。
 
 Workflow 使用 Ubuntu + Python 3.13，通过同一份 `requirements.txt` 安装依赖，无需 Conda。计划每天北京时间 06:00（前一天 UTC 22:00）运行。定时任务以北京日期 D 作为 `--end-date`，三源查询窗口为 UTC [D-3, D)。执行时尚未发布的记录可在后续重叠窗口中补取；arXiv 当天指数退避仍失败时保留最早补抓日期，下次扩大窗口补抓，不额外固定回看 7 天。三源均完整翻页；PubMed 超过 10000 条时按日期拆分，无法完整取得数据时明确报错。抓取异常也会显示在邮件中。也支持手动触发（Actions → PaperScout → Run workflow）。日报和 state.json 自动 commit 回仓库。
 
@@ -136,7 +136,7 @@ Workflow 使用 Ubuntu + Python 3.13，通过同一份 `requirements.txt` 安装
 
 ## 成本
 
-GLM/DeepSeek 级别模型，每日 < ¥0.5。控制策略：
+按日志中的输入和输出 token 数及模型单价估算费用。
 - 关键词粗筛砍掉大部分无关论文
 - LLM 批量评分（每批 10 篇，候选上限 100）
 - 只对最终 Top 论文做详细中文总结

@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-PaperScout 是一个个性化的日更论文推荐系统。每天从 PubMed、arXiv、bioRxiv 三个数据源抓取最新论文，经过关键词粗筛和 LLM 相关性打分，只推送与你 research profile 最相关的 Top N 篇，附带中文总结笔记。跑在 GitHub Actions 上，日均成本 < ¥0.5。
+PaperScout 是一个个性化的日更论文推荐系统。每天从 PubMed、arXiv、bioRxiv 三个数据源抓取最新论文，经过关键词粗筛和 LLM 相关性打分，只推送与你 research profile 最相关的 Top N 篇，附带中文总结笔记。跑在 GitHub Actions 上，按模型单价与日志中的 token 用量估算费用。
 
 ## 架构
 
@@ -145,7 +145,7 @@ arXiv 读取作者节点下可选的 `arxiv:affiliation`，保留最后一位带
 ```bash
 OPENAI_BASE_URL   # OpenAI 兼容 endpoint
 OPENAI_API_KEY    # API key
-OPENAI_MODEL      # 模型名（如 glm-5.3）
+OPENAI_MODEL      # 模型名（如 gpt-6.2-sol）
 ```
 
 ### 可选
@@ -181,7 +181,7 @@ Host github.com
 
 ### GitHub Actions Secrets
 
-所有环境变量都通过 Settings → Secrets 注入 workflow。注意：
+Actions 在 daily.yml 设置模型及地址，通过 OPENAI_PLATFORM_API_KEY 注入 OPENAI_API_KEY。旧百度 Secrets 不再使用。注意：
 - 值为空的 secret → `os.environ.get("K", "default")` 返回 `""` 而非 `"default"`
 - 不用的 secret 直接删除，别留空值（或者代码侧用 `os.environ.get("K") or default`）
 - Workflow 文件（`.github/workflows/daily.yml`）的修改需要 OAuth `workflow` 权限 —— `gh auth token` 默认可能不带这个 scope，此时需要用 SSH push workflow 变更

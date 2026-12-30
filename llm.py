@@ -1,8 +1,6 @@
 """共享 LLM 客户端封装 —— 纯 requests 实现，走 OpenAI 兼容接口。
 
-千帆的 "OpenAI 协议兼容" endpoint 就是标准的 POST {base_url}/chat/completions，
-请求体/返回体与 OpenAI 一致，用 requests 直接调即可，无需 openai SDK。
-GLM / OpenAI / DeepSeek 均可：endpoint / key / model 全部从环境变量读取。
+通过 Chat Completions 进行评分与总结。
 """
 from __future__ import annotations
 
@@ -53,8 +51,12 @@ class LLMClient:
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "temperature": temperature,
         }
+        if self.model == "gpt-6.2-sol":
+            payload["reasoning_effort"] = "low"
+            payload["store"] = False
+        else:
+            payload["temperature"] = temperature
         last_err = None
         for attempt in range(1, MAX_RETRIES + 1):
             try:
@@ -65,7 +67,11 @@ class LLMClient:
                         f"HTTP {r.status_code}: {r.text[:200]}", response=r
                     )
                 r.raise_for_status()
-                return r.json()["choices"][0]["message"]["content"] or ""
+                data = r.json()
+                if usage := data.get("usage"):
+                    log.info("LLM tokens: input=%s output=%s",
+                             usage.get("prompt_tokens"), usage.get("completion_tokens"))
+                return data["choices"][0]["message"]["content"] or ""
             except requests.HTTPError as e:
                 # 4xx（除 429）是请求本身的问题，重试无意义
                 code = getattr(e.response, "status_code", None)

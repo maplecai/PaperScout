@@ -43,9 +43,9 @@ jobs:
       - name: Run PaperScout
         if: ${{ github.event.inputs.report_dates == '' }}
         env:
-          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ secrets.OPENAI_MODEL }}
+          OPENAI_BASE_URL: https://api.openai.com/v1
+          OPENAI_API_KEY: ${{ secrets.OPENAI_PLATFORM_API_KEY }}
+          OPENAI_MODEL: gpt-6.2-sol
           NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
@@ -53,6 +53,10 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: |
+          if [ -z "$OPENAI_API_KEY" ] && [ "${{ github.event.inputs.dry_run }}" != "true" ]; then
+            echo "::error::Missing repository secret OPENAI_PLATFORM_API_KEY"
+            exit 1
+          fi
           ARGS=""
           if [ -n "${{ github.event.inputs.days }}" ]; then
             ARGS="--days ${{ github.event.inputs.days }}"
