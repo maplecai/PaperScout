@@ -132,9 +132,17 @@ def load_report(date_str: str | None = None, reports_dir: str = "reports") -> tu
     return papers, md, date_str
 
 
-def send_empty_notice(date_str: str, reason: str, no_push: bool = False) -> bool:
+def usage_footer(summary: str) -> str:
+    return (f"\n\n**本次 API 用量**　{summary}\n\n"
+            "[查看实际用量](https://platform.openai.com/usage) · "
+            "[查看赠金余额](https://platform.openai.com/settings/organization/billing/credit-grants)\n")
+
+
+def send_empty_notice(date_str: str, reason: str, no_push: bool = False,
+                      usage: str = "未调用模型，费用 $0.00。") -> bool:
     """归档空日报；正常运行时也通过邮件说明没有推荐的原因。"""
     md = build_report_md([], date_str) + f"\n今日没有符合标准的论文。\n\n> {reason}\n"
+    md += usage_footer(usage)
     write_report(md, date_str)
     write_report_json([], date_str)
     if no_push:

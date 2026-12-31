@@ -255,7 +255,7 @@ def main() -> int:
         mark_seen(ranked, state, date_str)
         save_state(state)
         ok = notify.send_empty_notice(date_str, f"粗筛候选 {len(candidates)} 篇，LLM 筛选后 0 篇达到标准" + error_notice,
-                                      no_push=args.no_notify)
+                                      no_push=args.no_notify, usage=llm.usage_summary())
         return 0 if args.no_notify or ok else 1
 
     # 6. 中文总结
@@ -269,6 +269,7 @@ def main() -> int:
     if recover_arxiv:
         stats += f"；arXiv 独立窗口 [{arxiv_start:%Y-%m-%d %H:%M}, {arxiv_end:%Y-%m-%d %H:%M}) UTC"
     md = notify.build_report_md(selected, date_str, errors, stats=stats)
+    md += notify.usage_footer(llm.usage_summary())
     notify.write_report(md, date_str)
     notify.write_report_json(selected, date_str)
 

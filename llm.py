@@ -26,6 +26,8 @@ class LLMClient:
         ).rstrip("/")
         self.api_key = os.environ.get(cfg.get("api_key_env", "OPENAI_API_KEY"), "")
         self.model = os.environ.get(cfg.get("model_env", "OPENAI_MODEL"), "")
+        self.input_tokens = self.cached_tokens = self.output_tokens = 0
+        self.attempts = self.metered = 0
         self.enabled = bool(self.base_url and self.api_key and self.model)
         if not self.enabled:
             log.warning(
@@ -35,6 +37,20 @@ class LLMClient:
             return
         self.session = requests.Session()
         log.info("LLM 启用: model=%s base_url=%s", self.model, self.base_url)
+
+    def usage_summary(self) -> str:
+        if not self.metered:
+            return "本次 API 用量未返回，费用未知。"
+        text = (f"{self.model} 输入 {self.input_tokens:,} token（含缓存 {self.cached_tokens:,}），"
+                f"输出 {self.output_tokens:,} token")
+        if self.model == "gpt-6.2-sol" and self.base_url == "https://api.openai.com/v1":
+            # Standard short context, USD per million tokens, before credits.
+            cost = ((self.input_tokens - self.cached_tokens) * 2
+                    + self.cached_tokens * 0.10 + self.output_tokens * 10) / 1_000_000
+            text += f"，按标准短上下文价格估算 ${cost:.4f}（抵扣赠金前）"
+        if self.metered < self.attempts:
+            text += f"。仅统计返回用量的 {self.metered}/{self.attempts} 次请求"
+        return text + "。"
 
     # ---- 底层调用（带重试）-------------------------------------------
     def _chat(self, system: str, user: str, temperature: float = 0.2) -> str:
@@ -60,6 +76,7 @@ class LLMClient:
         last_err = None
         for attempt in range(1, MAX_RETRIES + 1):
             try:
+                self.attempts += 1
                 r = self.session.post(url, headers=headers, json=payload, timeout=120)
                 if r.status_code == 429 or r.status_code >= 500:
                     # 限流/服务端错误值得重试
@@ -69,6 +86,11 @@ class LLMClient:
                 r.raise_for_status()
                 data = r.json()
                 if usage := data.get("usage"):
+                    if isinstance(usage.get("prompt_tokens"), int) and isinstance(usage.get("completion_tokens"), int):
+                        self.metered += 1
+                        self.input_tokens += usage["prompt_tokens"]
+                        self.cached_tokens += (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+                        self.output_tokens += usage["completion_tokens"]
                     log.info("LLM tokens: input=%s output=%s",
                              usage.get("prompt_tokens"), usage.get("completion_tokens"))
                 return data["choices"][0]["message"]["content"] or ""
